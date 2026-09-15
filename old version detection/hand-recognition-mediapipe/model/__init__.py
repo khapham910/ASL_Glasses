@@ -1,0 +1,4 @@
+from model.keypoint_classifier.keypoint_classifier import KeyPointClassifier
+from model.jz_motion_classifier.jz_motion_classifier import JZMotionClassifier
+from model.general_keypoint_classifier.general_keypoint_classifier import GeneralKeyPointClassifier
+from model.general_point_history_classifier.general_point_history_classifier import GeneralPointHistoryClassifier
