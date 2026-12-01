@@ -1,0 +1,47 @@
+# ASL Glasses / hand-recognition-mediapipe
+# Environment: Python 3.12, macOS Apple Silicon. Updated 2026-09-28.
+#
+#   conda create -n asl python=3.12 -y
+#   conda activate asl
+#   pip install -r requirements.txt
+#
+# Python 3.13 is not usable yet: no mediapipe release has both a 3.13 wheel and
+# the Solutions API that app.py depends on.
+#
+# ---------------------------------------------------------------------------
+# Why these versions
+#
+# mediapipe 0.10.21 is the NEWEST release that still ships the legacy Solutions
+#   API (mp.solutions.hands) used by app.py. From 0.10.30 onward it was removed
+#   and only the Tasks API remains, so those versions install fine and then
+#   crash the app. 0.10.21 also has a Python 3.12 wheel; the previous pin,
+#   0.10.9, stops at Python 3.11.
+#
+# tensorflow 2.19.0 serves two purposes: tf.lite.Interpreter for inference in
+#   the app, and Keras for retraining in keypoint_classification_EN.ipynb. It
+#   ships Keras 3. The notebook detects Keras 2 vs 3 and picks the right export
+#   call, so either works, but 2.19 is what the current model was trained with.
+#
+# opencv-contrib-python ONLY. Do not add opencv-python alongside it: both
+#   install the same cv2 module and silently overwrite each other. The contrib
+#   build is what mediapipe itself depends on and it satisfies `import cv2`.
+#
+# numpy < 2 is required by mediapipe; tensorflow wants >= 1.26. 1.26.x is the
+#   only range that satisfies both.
+#
+# protobuf < 5 is required by mediapipe; tensorflow wants >= 3.20.3. 4.25.x fits.
+# ---------------------------------------------------------------------------
+
+# --- runtime: app.py, letter_accuracy_test.py ---
+mediapipe==0.10.21
+tensorflow==2.19.0
+opencv-contrib-python>=4.9,<5
+numpy>=1.26,<2
+protobuf>=4.25.3,<5
+
+# --- training and evaluation notebooks ---
+scikit-learn>=1.4,<2
+pandas>=2.0,<3
+matplotlib>=3.8,<4
+seaborn>=0.13,<1
+jupyter>=1.0
