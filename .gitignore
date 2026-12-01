@@ -48,3 +48,6 @@ build/
 
 # Planning and internal notes (not for the public repo)
 Claude outputs/
+
+# Large videos (too big for GitHub)
+*.mov
