@@ -34,3 +34,19 @@ class KeyPointClassifier(object):
         result_index = np.argmax(np.squeeze(result))
 
         return result_index
+
+    def predict(self, landmark_list):
+        """Like __call__, but also returns how sure the model is.
+
+        Returns (index, confidence). The model's output is a softmax over the
+        24 letters, so confidence is the winning letter's probability (0 to 1).
+        __call__ is left unchanged so app.py and the test scripts keep working.
+        """
+        self.interpreter.set_tensor(
+            self.input_details[0]['index'],
+            np.array([landmark_list], dtype=np.float32))
+        self.interpreter.invoke()
+        probs = np.squeeze(
+            self.interpreter.get_tensor(self.output_details[0]['index']))
+        index = int(np.argmax(probs))
+        return index, float(probs[index])
