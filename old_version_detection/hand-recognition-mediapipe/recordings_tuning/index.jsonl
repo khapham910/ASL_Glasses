@@ -1,3 +1,7 @@
 {"clip": "sign_tuning_MY_NAME_KHA.jsonl", "phrase": "MY NAME KHA", "take": 1, "status": "kept"}
 {"clip": "sign_tuning_HELLO_GOOD_MORNING.jsonl", "phrase": "HELLO GOOD MORNING", "take": 1, "status": "kept"}
 {"clip": "sign_tuning_I_LOVE_COFFEE.jsonl", "phrase": "I LOVE COFFEE", "take": 1, "status": "kept"}
+{"clip": "sign_tuning_MY_NAME_KHA_mac.jsonl", "phrase": "MY NAME KHA", "take": "mac", "status": "kept"}
+{"clip": "sign_tuning_HELLO_GOOD_MORNING_mac.jsonl", "phrase": "HELLO GOOD MORNING", "take": "mac", "status": "kept"}
+{"clip": "sign_tuning_I_LOVE_COFFEE_mac.jsonl", "phrase": "I LOVE COFFEE", "take": "mac", "status": "kept"}
+{"clip": "sign_tuning_NO_SIGN_mac.jsonl", "phrase": "NO SIGN", "take": "mac", "status": "kept"}
