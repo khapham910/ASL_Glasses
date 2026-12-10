@@ -17,6 +17,29 @@ from model import KeyPointClassifier
 from model import JZMotionClassifier
 from model import GeneralKeyPointClassifier
 from model import GeneralPointHistoryClassifier
+from word_assembly.pipeline import Pipeline
+from display_bar import draw_text_bar
+
+VOCABULARY_PATH = 'word_assembly/vocabulary.txt'
+
+# Automatic J and Z detection is off: in Kha's live test, moving from I into another
+# letter (for example S) gave a false J. Off until the J/Z fix. Turn on with --jz.
+JZ_ENABLED = False
+
+
+def jz_priming_letter(recent_hand_ids, jz_enabled):
+    """Return the static letter id that primes a J or Z motion, or None.
+
+    3 is D (primes Z), 8 is I (primes J). The most recent of the two wins.
+    When jz_enabled is False this always returns None, so the motion
+    tracker never starts and no J or Z can be accepted.
+    """
+    if not jz_enabled:
+        return None
+    for hid in reversed(recent_hand_ids):
+        if hid in (3, 8):  # 3 = D, 8 = I
+            return hid
+    return None
 
 
 def get_args():
@@ -35,6 +58,8 @@ def get_args():
                         help='min_tracking_confidence',
                         type=float,
                         default=0.5)
+    parser.add_argument('--jz', action='store_true',
+                        help='turn on automatic J and Z motion detection (off by default)')
 
     args = parser.parse_args()
     return args
@@ -79,6 +104,8 @@ def choose_camera(max_index=5):
 def main():
     # Argument parsing #################################################################
     args = get_args()
+    jz_enabled = JZ_ENABLED or args.jz
+    print(f"Automatic J/Z detection: {'on' if jz_enabled else 'off'}")
 
     cap_device = args.device
     cap_width = args.width
@@ -207,7 +234,13 @@ def main():
     app_mode = 0
     menu_active = False
 
-    # --- label hold state ---
+    # --- word assembly pipeline (letter mode only) ---
+    # Fed one frame dict per camera frame while app_mode == 0. A fresh
+    # pipeline is made whenever we switch back into letter mode.
+    pipe = Pipeline.from_vocabulary(VOCABULARY_PATH)
+    last_sentence = ""         # text of the last ("sentence", text, raw) event
+
+    # --- label hold state (general mode only) ---
     label_hold_sec = 1.5       # you can change this
     stable_hand_label = ""     # what we actually display
     last_label_change_time = time.time()
@@ -224,6 +257,10 @@ def main():
         if menu_active:
             # Inside menu: 1 = ASL, 2 = General, q/m = close
             if key == ord('1'):
+                if app_mode != 0:
+                    # back into letter mode: start the pipeline fresh
+                    pipe = Pipeline.from_vocabulary(VOCABULARY_PATH)
+                    last_sentence = ""
                 app_mode = 0
                 menu_active = False
                 cv.destroyWindow("Model Menu")
@@ -511,22 +548,21 @@ def main():
                 #  HAND SIGN CLASSIFICATION BY APP MODE
                 # ============================================
                 hand_label = ""   # what we will draw in the bbox
+                jz_accepted = None  # "J" or "Z" only on the frame it is accepted
 
                 if app_mode == 0:
                     # -------- ASL ALPHABET MODE --------
-                    hand_sign_id = keypoint_classifier(pre_processed_landmark_list)
+                    hand_sign_id, hand_sign_conf = keypoint_classifier.predict(
+                        pre_processed_landmark_list)
 
                     # --- STATIC LETTER PRIMING HISTORY ---
                     recent_hand_ids.append(hand_sign_id)
 
                     # ========== AUTO J/Z MOTION DETECTION WITH LOCKED LETTER/FINGER ==========
                     if auto_state == "IDLE":
-                        # Decide which letter we are about to write based on recent static pose
-                        last_priming = None
-                        for hid in reversed(recent_hand_ids):
-                            if hid in (3, 8):  # 3 = D, 8 = I
-                                last_priming = hid
-                                break
+                        # Decide which letter we are about to write based on recent static pose.
+                        # Returns None when J/Z is switched off, so tracking never starts.
+                        last_priming = jz_priming_letter(recent_hand_ids, jz_enabled)
 
                         # Map priming to letter + fingertip
                         if last_priming == 8:
@@ -598,10 +634,12 @@ def main():
                                 if auto_letter_mode == "J" and jz_id == 0:
                                     jz_current_char = "J"
                                     jz_display_frames = 20
+                                    jz_accepted = "J"
                                     print("AUTO J accepted (pinky path, primed by I)")
                                 elif auto_letter_mode == "Z" and jz_id == 1:
                                     jz_current_char = "Z"
                                     jz_display_frames = 20
+                                    jz_accepted = "Z"
                                     print("AUTO Z accepted (index path, primed by D)")
                                 else:
                                     # Classifier says the *other* letter -> ignore
@@ -622,11 +660,30 @@ def main():
                         auto_still_counter = 0
                         auto_prev_tip = None
 
-                    # ===== BASE STATIC LABEL FOR DISPLAY =====
-                    hand_label = keypoint_classifier_labels[hand_sign_id]
-                    # If motion J/Z fired and passed guards, override
+                    # ===== FEED THE WORD ASSEMBLY PIPELINE =====
+                    pipe_frame = {
+                        "t": time.monotonic(),
+                        "hand": True,
+                        "letter": keypoint_classifier_labels[hand_sign_id],
+                        "conf": hand_sign_conf,
+                        "lm_px": landmark_list,
+                        "handedness": handedness.classification[0].label,
+                    }
+                    if jz_accepted:
+                        pipe_frame["motion_letter"] = jz_accepted
+                    for event in pipe.update(pipe_frame):
+                        if event[0] == "sentence":
+                            last_sentence = event[1]
+
+                    # ===== LABEL FOR DISPLAY =====
+                    # Quiet display: only show a letter the stabiliser holds,
+                    # or a J/Z while it is displayed. No raw model guesses.
                     if jz_current_char:
                         hand_label = jz_current_char
+                    elif pipe.stab.holding:
+                        hand_label = pipe.stab.holding
+                    else:
+                        hand_label = ""
 
                 else:
                     # -------- GENERAL SIGNS MODE --------
@@ -680,13 +737,17 @@ def main():
 
                     jz_current_char = ""  # no J/Z in this mode
 
-                # ----- Apply label hold so predictions stay visible -----
-                stable_hand_label, last_label_change_time = apply_label_hold(
-                    hand_label,
-                    stable_hand_label,
-                    last_label_change_time,
-                    hold_sec=label_hold_sec
-                )
+                if app_mode == 0:
+                    # letter mode: the stabiliser already holds, no extra label hold
+                    stable_hand_label = hand_label
+                else:
+                    # ----- Apply label hold so predictions stay visible -----
+                    stable_hand_label, last_label_change_time = apply_label_hold(
+                        hand_label,
+                        stable_hand_label,
+                        last_label_change_time,
+                        hold_sec=label_hold_sec
+                    )
 
                 # Drawing part
                 debug_image = draw_bounding_rect(use_brect, debug_image, brect)
@@ -705,6 +766,12 @@ def main():
             stable_hand_label, last_label_change_time = apply_label_hold(
                 "", stable_hand_label, last_label_change_time, hold_sec=0.0
             )
+
+            # letter mode: the pipeline also needs no hand frames (pauses end words)
+            if app_mode == 0:
+                for event in pipe.update({"t": time.monotonic(), "hand": False}):
+                    if event[0] == "sentence":
+                        last_sentence = event[1]
 
             prev_index_tip = None
             prev_pinky_tip = None
@@ -740,6 +807,12 @@ def main():
                                 label_input_mode, label_buffer,
                                 motion_count, history_length, app_mode,
                                 scheduled_captures, next_capture_time)
+
+        # Text bar with the words built so far (letter mode only)
+        if app_mode == 0:
+            bar_words, bar_buffer = pipe.display()
+            debug_image = draw_text_bar(debug_image, bar_words, bar_buffer,
+                                        last_sentence)
 
         # Screen reflection #############################################################
         cv.imshow('Hand Gesture Recognition', debug_image)

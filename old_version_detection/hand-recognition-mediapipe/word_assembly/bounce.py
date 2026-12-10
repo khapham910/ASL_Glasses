@@ -6,7 +6,18 @@ position. The hand does not come back.
 
 Rule: while the same letter is held, if the wrist has moved outward by more
 than out_thr palm lengths within the last window seconds, that is a bounce.
-After a bounce the history is cleared, so one hop counts once.
+The movement is measured in pixels and then divided by the current palm
+length. Dividing the position itself would turn a small change in palm
+length (hand tilt, landmark noise) into a fake hop when the wrist is still.
+
+After a bounce the history is cleared, so one hop counts once. With
+once_per_hold (the default) no further bounce is accepted until arm() or
+disarm() starts a new hold, because English has no triple letters.
+
+Landing: update() takes same_letter. When it is False (the hand is still in
+the air, or shows another letter), the frame is kept in the history but no
+bounce fires. The bounce can fire on a later frame once the hand lands on
+the held letter again.
 
 Kept deliberately loose, because the hop is not precise and hands jitter:
     only the net outward shift over a short window counts, not the exact path
@@ -41,31 +52,41 @@ def outward_sign(handedness):
 
 
 class BounceDetector:
-    def __init__(self, out_thr=0.30, window=0.6):
+    def __init__(self, out_thr=0.45, window=1.0, once_per_hold=True):
         self.out_thr = out_thr
         self.window = window
-        self.history = deque()     # (t, wrist_x / palm) while the letter is held
+        self.once_per_hold = once_per_hold
+        self.history = deque()     # (t, raw wrist x in pixels) while the letter is held
+        self.fired = False         # a bounce already fired in this hold
 
     def arm(self):
         """Call when a letter is committed or repeated: start a fresh history."""
         self.history.clear()
+        self.fired = False
 
     def disarm(self):
         self.history.clear()
+        self.fired = False
 
-    def update(self, wrist_x, palm, t, handedness=None):
-        """Feed one frame while the same letter is held. True on a bounce."""
+    def update(self, wrist_x, palm, t, handedness=None, same_letter=True):
+        """Feed one frame while the same letter is held. True on a bounce.
+
+        same_letter False: remember the frame, but do not fire on it.
+        """
         if not palm:
             return False
-        x = wrist_x / palm
-        self.history.append((t, x))
+        self.history.append((t, wrist_x))
         while self.history and t - self.history[0][0] > self.window:
             self.history.popleft()
+        if not same_letter or (self.once_per_hold and self.fired):
+            return False
         sign = outward_sign(handedness)
         for _, old_x in self.history:
-            shift = (x - old_x) * sign if sign else abs(x - old_x)
+            shift = (wrist_x - old_x) / palm
+            shift = shift * sign if sign else abs(shift)
             if shift > self.out_thr:
                 self.history.clear()           # count this hop once
-                self.history.append((t, x))
+                self.history.append((t, wrist_x))
+                self.fired = True
                 return True
         return False

@@ -39,8 +39,12 @@ class Settings:
     primer_window: float = 2.0     # J/Z: remove the start shape if written this recently
     # bounce (palm lengths, seconds)
     use_bounce: bool = True
-    bounce_out: float = 0.30       # outward shift that counts as a hop
-    bounce_window: float = 0.6     # the shift must happen within this time
+    # bounce_out and bounce_window were tuned on 3 clips of one signer (Kha),
+    # so they are tuning values, not general results.
+    bounce_out: float = 0.45       # outward shift that counts as a hop
+    bounce_window: float = 1.0     # the shift must happen within this time
+    bounce_once_per_hold: bool = True   # at most one bounce per held letter
+    bounce_needs_landing: bool = True   # fire only on a frame showing the held letter
     bounce_suppress: float = 0.8   # after a bounce, ignore a re-commit of the same letter
     # segmenter
     word_pause: float = 1.2
@@ -61,7 +65,7 @@ class Pipeline:
         s = self.s
         self.trie = trie
         self.stab = Stabiliser(s.start_conf, s.stop_conf, s.dwell, s.grace, s.motion_cooldown)
-        self.bounce = BounceDetector(s.bounce_out, s.bounce_window)
+        self.bounce = BounceDetector(s.bounce_out, s.bounce_window, s.bounce_once_per_hold)
         self.seg = Segmenter(trie, s.word_pause, s.sentence_pause, s.hand_lost,
                              s.use_early_commit, s.use_merge, s.use_correction)
         self.last_commit = (None, -1e9)        # (letter, time) of the last written letter
@@ -106,8 +110,10 @@ class Pipeline:
                 events += self._letter(committed, t)
                 self.bounce.arm()
             elif self.s.use_bounce and self.stab.holding and wrist_x is not None:
+                landed = (not self.s.bounce_needs_landing
+                          or (letter == self.stab.holding and conf >= self.s.start_conf))
                 if self.bounce.update(wrist_x, palm_length(frame["lm_px"]), t,
-                                      frame.get("handedness")):
+                                      frame.get("handedness"), same_letter=landed):
                     events += self._letter(self.stab.holding, t)
                     self.suppress = (self.stab.holding, t + self.s.bounce_suppress)
             if not self.stab.holding:

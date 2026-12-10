@@ -54,3 +54,8 @@ Claude outputs/
 
 # Claude Code project memory (private)
 CLAUDE.md
+
+# Kha's private team dashboard (not part of the project)
+office/
+# Discarded recorder takes, kept locally only
+old_version_detection/hand-recognition-mediapipe/recordings_tuning/discarded/

@@ -69,8 +69,12 @@ def test_old_i_is_not_removed_by_a_later_j():
 
 
 def test_bounce_then_blur_gives_two_letters_not_three():
-    hop = lambda i, n: 300 + 35 * min(1.0, (i + 1) / 8)
-    segs = [("T", 0.95, 0.6), ("T", 0.95, 0.3, hop),
-            ("X", 0.4, 0.2, 335),                      # shape blurs after the hop: released
-            ("T", 0.95, 0.6, 335), (None, 0, 3.5)]      # same T seen again at the new place
+    # Hop of 0.55 palm, above the 0.45 bounce threshold.
+    hop = lambda i, n: 300 + 55 * min(1.0, (i + 1) / 8)
+    held_and_hop = [("T", 0.95, 0.6), ("T", 0.95, 0.3, hop)]
+    # The hop itself really is a bounce: the second T is written before the blur.
+    assert letters(run(held_and_hop)) == "TT"
+    segs = held_and_hop + [
+            ("X", 0.4, 0.2, 355),                      # shape blurs after the hop: released
+            ("T", 0.95, 0.6, 355), (None, 0, 3.5)]      # same T seen again at the new place
     assert letters(run(segs)) == "TT"
