@@ -51,3 +51,6 @@ Claude outputs/
 
 # Large videos (too big for GitHub)
 *.mov
+
+# Claude Code project memory (private)
+CLAUDE.md
