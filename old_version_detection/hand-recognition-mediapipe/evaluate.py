@@ -19,6 +19,9 @@ each part of the pipeline adds:
     no early commit   use_early_commit=False
     no merge          use_merge=False
     no correction     use_correction=False
+    no bounce + no correction
+                      use_bounce=False, use_correction=False (both repair
+                      missed double letters, so each can hide the other)
     none              all four off
 
 Clips with the phrase "NO SIGN" have an empty target. CER and WER are not
@@ -27,7 +30,10 @@ and letters per minute).
 
 With --letter-model the letter and confidence of every hand frame are
 recomputed from the stored landmarks (lm_px) with that model, instead of the
-predictions the recorder stored. This allows a before and after comparison of
+predictions the recorder stored. The letter names come from a label file
+that belongs to the model (--labels, default keypoint_classifier_label.csv
+next to the model file), never from the clip header, because a retrained
+model may order its classes differently. This allows a before and after comparison of
 a retrained model on exactly the same clips.
 
 Run from the hand-recognition-mediapipe folder:
@@ -35,11 +41,14 @@ Run from the hand-recognition-mediapipe folder:
     python evaluate.py
     python evaluate.py --clips "recordings/clips/*.jsonl"
     python evaluate.py --letter-model model/keypoint_classifier/keypoint_classifier.tflite
+    python evaluate.py --letter-model new.tflite --labels new_labels.csv
 """
 import argparse
 import csv
 import glob
+import itertools
 import os
+import sys
 import time
 from collections import Counter, defaultdict
 from dataclasses import replace
@@ -52,7 +61,7 @@ from word_assembly.pipeline import Pipeline, Settings, read_clip
 ONE_SIGNER = "Results come from one signer (Kha) and few clips. Not general."
 TUNING_NOTE = "Tuning numbers, not RQ1 results."
 NO_SIGN = "NO SIGN"
-DEFAULT_LABELS = "model/keypoint_classifier/keypoint_classifier_label.csv"
+LABEL_FILE = "keypoint_classifier_label.csv"
 
 _ALL_OFF = dict(use_bounce=False, use_early_commit=False,
                 use_merge=False, use_correction=False)
@@ -63,6 +72,7 @@ CONFIGS = [
     ("no early commit", replace(Settings(), use_early_commit=False)),
     ("no merge", replace(Settings(), use_merge=False)),
     ("no correction", replace(Settings(), use_correction=False)),
+    ("no bounce + no correction", replace(Settings(), use_bounce=False, use_correction=False)),
     ("none", replace(Settings(), **_ALL_OFF)),
 ]
 
@@ -77,22 +87,34 @@ def run(frames, trie, settings):
     return " ".join(e[1] for e in events if e[0] == "sentence")
 
 
+def is_test_clip(path):
+    """A test clip sits directly in recordings/clips/ (for example recordings/clips/x.jsonl)."""
+    p = Path(path).resolve()
+    return p.parent.name == "clips" and p.parent.parent.name == "recordings"
+
+
 def set_name(paths):
-    """'test' when every clip lives under a recordings/ folder, else 'tuning'."""
-    if paths and all("recordings" in Path(p).resolve().parts for p in paths):
+    """'test' when every clip is a test clip, else 'tuning'."""
+    if paths and all(is_test_clip(p) for p in paths):
         return "test"
     return "tuning"
 
 
+def normalise(text):
+    """Upper case, single spaces, no leading or trailing space."""
+    return " ".join((text or "").split()).upper()
+
+
 def reference(header):
-    phrase = (header or {}).get("phrase", "").strip().upper()
+    phrase = normalise((header or {}).get("phrase", ""))
     return "" if phrase == NO_SIGN else phrase
 
 
-def load_labels(header, labels_path=DEFAULT_LABELS):
-    labels = (header or {}).get("labels")
-    if labels:
-        return list(labels)
+def default_labels_path(model_path):
+    return os.path.join(os.path.dirname(model_path), LABEL_FILE)
+
+
+def load_labels(labels_path):
     with open(labels_path, encoding="utf-8-sig") as f:
         return [row[0].strip() for row in csv.reader(f) if row and row[0].strip()]
 
@@ -104,38 +126,55 @@ class Reclassifier:
     neither.
     """
 
-    def __init__(self, model_path):
+    def __init__(self, model_path, labels_path=None):
         from app import pre_process_landmark
         from model.keypoint_classifier.keypoint_classifier import KeyPointClassifier
         self.pre = pre_process_landmark
         self.clf = KeyPointClassifier(model_path=model_path)
+        self.labels_path = labels_path or default_labels_path(model_path)
+        self.labels = load_labels(self.labels_path)
+        n_out = int(self.clf.output_details[0]["shape"][-1])
+        if len(self.labels) != n_out:
+            raise ValueError(f"Label file {self.labels_path} has {len(self.labels)} labels, "
+                             f"but the model {model_path} has {n_out} outputs.")
 
-    def frames(self, frames, labels):
+    def frames(self, frames):
         out = []
         for fr in frames:
             if fr.get("hand") and fr.get("lm_px"):
                 idx, conf = self.clf.predict(self.pre(fr["lm_px"]))
                 fr = dict(fr)
-                fr["letter"] = labels[idx]
+                fr["letter"] = self.labels[idx]
                 fr["conf"] = round(conf, 4)     # the recorder rounds the same way
             out.append(fr)
         return out
 
 
-def evaluate(paths, trie, letter_model=None, configs=CONFIGS):
-    """Run every clip under every configuration. Returns one dict per clip."""
-    reclass = Reclassifier(letter_model) if letter_model else None
+def evaluate(paths, trie, letter_model=None, configs=CONFIGS, labels=None, reclass=None):
+    """Run every clip under every configuration. Returns one dict per clip.
+
+    A file without a clip header (empty or broken) is skipped with a warning.
+    """
+    if reclass is None and letter_model:
+        reclass = Reclassifier(letter_model, labels)
     clips = []
     for p in paths:
-        header, frames = read_clip(p)
+        try:
+            header, frames = read_clip(p)
+        except (ValueError, KeyError, OSError) as e:
+            print(f"Warning: skipping {p}, it could not be read ({e})", file=sys.stderr)
+            continue
+        if header is None:
+            print(f"Warning: skipping {p}, it has no clip header", file=sys.stderr)
+            continue
         if reclass:
-            frames = reclass.frames(frames, load_labels(header))
+            frames = reclass.frames(frames)
         ref = reference(header)
         times = [fr["t"] for fr in frames]
         duration = (max(times) - min(times)) if times else 0.0
         results = {}
         for name, settings in configs:
-            out = run(frames, trie, settings)
+            out = normalise(run(frames, trie, settings))
             results[name] = {
                 "output": out,
                 "cer": cer(ref, out) if ref else None,
@@ -222,12 +261,13 @@ def _out(s):
     return s if s else "(empty)"
 
 
-def report(clips, set_label, letter_source, vocab, configs=CONFIGS):
+def report(clips, set_label, letter_source, vocab, configs=CONFIGS, label_source=None):
     names = [n for n, _ in configs]
     lines = [f"# Evaluation, {set_label} set", "",
              f"* set: {set_label}",
              f"* clips: {len(clips)}",
              f"* letter source: {letter_source}",
+             f"* label source: {label_source or 'stored letters (no reclassification)'}",
              f"* vocabulary: {vocab}",
              f"* {ONE_SIGNER}"]
     if set_label == "tuning":
@@ -243,7 +283,8 @@ def report(clips, set_label, letter_source, vocab, configs=CONFIGS):
         lines.append("")
 
     lines += ["## Ablation", "",
-              "Means over clips with a non empty target. Edits are totals over the same clips.", "",
+              "Means over clips with a non empty target. sub, ins and del are character level "
+              "edit totals (spaces included) over the same clips.", "",
               "| config | mean CER | mean WER | sub | ins | del | CER vs full | WER vs full |",
               "|---|---|---|---|---|---|---|---|"]
     for r in ablation(clips, configs):
@@ -293,7 +334,11 @@ def csv_rows(clips, set_label, configs=CONFIGS):
 def write_results(text, rows, out_dir, set_label, stamp=None):
     stamp = stamp or time.strftime("%Y%m%d_%H%M%S")
     os.makedirs(out_dir, exist_ok=True)
-    base = os.path.join(out_dir, f"eval_{set_label}_{stamp}")
+    # Never overwrite: a second run in the same second gets _2, _3, ...
+    for n in itertools.count(1):
+        base = os.path.join(out_dir, f"eval_{set_label}_{stamp}" + ("" if n == 1 else f"_{n}"))
+        if not (os.path.exists(base + ".md") or os.path.exists(base + ".csv")):
+            break
     with open(base + ".md", "w", encoding="utf-8") as f:
         f.write(text)
     with open(base + ".csv", "w", encoding="utf-8", newline="") as f:
@@ -308,18 +353,33 @@ def main(argv=None):
     ap.add_argument("--clips", default="recordings_tuning/clips/*_drop.jsonl")
     ap.add_argument("--vocab", default="word_assembly/vocabulary.txt")
     ap.add_argument("--letter-model", default=None)
+    ap.add_argument("--labels", default=None,
+                    help="label file of --letter-model (default: " + LABEL_FILE
+                         + " next to the model file)")
     ap.add_argument("--out", default="results/")
     args = ap.parse_args(argv)
+    if args.labels and not args.letter_model:
+        ap.error("--labels only applies together with --letter-model")
 
     paths = sorted(glob.glob(args.clips))
     if not paths:
         print(f"No clips found in {args.clips}")
         return None
+    reclass, label_source = None, None
+    if args.letter_model:
+        try:
+            reclass = Reclassifier(args.letter_model, args.labels)
+        except (ValueError, OSError) as e:
+            sys.exit(f"Error: {e}")
+        label_source = reclass.labels_path
     trie = Trie.from_file(args.vocab)
-    label = set_name(paths)
-    clips = evaluate(paths, trie, args.letter_model)
+    clips = evaluate(paths, trie, reclass=reclass)
+    if not clips:
+        print("No readable clips found.")
+        return None
+    label = set_name([c["path"] for c in clips])
     source = args.letter_model or "stored predictions"
-    text = report(clips, label, source, args.vocab)
+    text = report(clips, label, source, args.vocab, label_source=label_source)
     print(text)
     md, cs = write_results(text, csv_rows(clips, label), args.out, label)
     print(f"Written {md} and {cs}")

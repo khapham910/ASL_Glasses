@@ -11,7 +11,8 @@ from word_assembly.pipeline import replay_clip
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VOCAB = os.path.join(HERE, "word_assembly", "vocabulary.txt")
-NAMES = ["full", "no bounce", "no early commit", "no merge", "no correction", "none"]
+NAMES = ["full", "no bounce", "no early commit", "no merge", "no correction",
+         "no bounce + no correction", "none"]
 
 
 def write_clip(path, phrase, frames):
@@ -53,6 +54,9 @@ def test_configs_change_the_settings():
     assert cfg["no early commit"].use_early_commit is False
     assert cfg["no merge"].use_merge is False
     assert cfg["no correction"].use_correction is False
+    both = cfg["no bounce + no correction"]
+    assert both.use_bounce is False and both.use_correction is False
+    assert both.use_early_commit and both.use_merge
     none = cfg["none"]
     assert not (none.use_bounce or none.use_early_commit or none.use_merge or none.use_correction)
     full = cfg["full"]
@@ -144,6 +148,54 @@ def test_set_naming(tmp_path):
     assert evaluate.set_name([tuning_clip]) == "tuning"
     assert evaluate.set_name([test_clip, tuning_clip]) == "tuning"
     assert evaluate.set_name([str(tmp_path / "other.jsonl")]) == "tuning"
+    # A recordings folder higher up the path does not make a tuning clip a test clip.
+    nested = letter_clip(tmp_path / "recordings" / "proj" / "recordings_tuning" / "clips")
+    assert evaluate.set_name([nested]) == "tuning"
+    # Not directly in recordings/clips/.
+    deeper = letter_clip(tmp_path / "recordings" / "clips" / "sub")
+    assert evaluate.set_name([deeper]) == "tuning"
+
+
+def test_no_sign_detection_normalises_spaces_and_case(tmp_path, trie):
+    for phrase in ["NO  SIGN", " no sign ", "No\tSign"]:
+        p = write_clip(tmp_path / "ns.jsonl", phrase, stream([(None, 0, 1.0)]))
+        assert evaluate.evaluate([p], trie)[0]["ref"] == ""
+    p = write_clip(tmp_path / "cat.jsonl", "  cat ", stream(spell("CAT") + [(None, 0, 3.5)]))
+    c = evaluate.evaluate([p], trie)[0]
+    assert c["ref"] == "CAT" and c["results"]["full"]["cer"] == 0
+
+
+def test_clip_without_header_is_skipped(tmp_path, trie, capsys):
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("")
+    broken = tmp_path / "broken.jsonl"
+    broken.write_text('{"type": "clip", "phrase": "CA\n')
+    headless = tmp_path / "headless.jsonl"
+    headless.write_text(json.dumps({"type": "frame", "t": 0.0, "hand": False}) + "\n")
+    good = letter_clip(tmp_path)
+    clips = evaluate.evaluate([str(empty), str(broken), str(headless), good], trie)
+    assert [c["name"] for c in clips] == ["cat.jsonl"]
+    assert not evaluate.false_letters(clips)
+    err = capsys.readouterr().err
+    assert err.count("Warning: skipping") == 3
+
+
+def test_scores_use_whitespace_normalised_strings(tmp_path, trie):
+    # Target with doubled and outer spaces: CER, WER and the edit counts all see "MY NAME".
+    segs = spell("MY") + [(None, 0, 1.5)] + spell("NAME") + [(None, 0, 3.5)]
+    p = write_clip(tmp_path / "myname.jsonl", "  MY   NAME ", stream(segs))
+    c = evaluate.evaluate([p], trie)[0]
+    r = c["results"]["full"]
+    assert c["ref"] == "MY NAME" and r["output"] == "MY NAME"
+    assert r["cer"] == 0 and r["wer"] == 0
+    assert r["counts"]["sub"] == r["counts"]["ins"] == r["counts"]["del"] == 0
+
+
+def test_two_runs_in_the_same_second_do_not_overwrite(tmp_path):
+    a = evaluate.write_results("one", [], str(tmp_path), "tuning", stamp="20261211_120000")
+    b = evaluate.write_results("two", [], str(tmp_path), "tuning", stamp="20261211_120000")
+    assert a != b and b[0].endswith("_2.md")
+    assert open(a[0]).read() == "one" and open(b[0]).read() == "two"
 
 
 def test_test_set_report_has_no_tuning_note(tmp_path, trie):
@@ -175,13 +227,55 @@ def test_per_letter_counts_extra_and_replaced():
     assert rows["O"]["correct"] == 1
 
 
-def test_labels_fallback_strips_bom():
-    labels = evaluate.load_labels({}, os.path.join(HERE, evaluate.DEFAULT_LABELS))
+REAL_CLIP = os.path.join(HERE, "recordings_tuning", "clips", "sign_tuning_I_LOVE_COFFEE_drop.jsonl")
+REAL_MODEL = os.path.join(HERE, "model", "keypoint_classifier", "keypoint_classifier.tflite")
+REAL_LABELS = os.path.join(HERE, "model", "keypoint_classifier", "keypoint_classifier_label.csv")
+
+
+def test_labels_file_strips_bom():
+    assert evaluate.default_labels_path(REAL_MODEL) == REAL_LABELS
+    labels = evaluate.load_labels(REAL_LABELS)
     assert labels[0] == "A" and len(labels) == 24
 
 
-REAL_CLIP = os.path.join(HERE, "recordings_tuning", "clips", "sign_tuning_I_LOVE_COFFEE_drop.jsonl")
-REAL_MODEL = os.path.join(HERE, "model", "keypoint_classifier", "keypoint_classifier.tflite")
+def test_labels_only_with_letter_model(tmp_path):
+    with pytest.raises(SystemExit):
+        evaluate.main(["--clips", str(tmp_path / "*.jsonl"), "--labels", REAL_LABELS,
+                       "--out", str(tmp_path / "out")])
+
+
+@pytest.mark.skipif(not os.path.exists(REAL_CLIP), reason="tuning clip not present")
+def test_label_count_must_match_model_outputs(tmp_path, monkeypatch):
+    pytest.importorskip("tensorflow")
+    monkeypatch.chdir(HERE)
+    short = tmp_path / "short.csv"
+    short.write_text("\n".join("ABC") + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="3 labels"):
+        evaluate.Reclassifier(REAL_MODEL, str(short))
+    with pytest.raises(SystemExit) as e:
+        evaluate.main(["--clips", REAL_CLIP, "--letter-model", REAL_MODEL,
+                       "--labels", str(short), "--out", str(tmp_path / "out")])
+    assert "3 labels" in str(e.value.code)
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.skipif(not os.path.exists(REAL_CLIP), reason="tuning clip not present")
+def test_label_file_order_is_used_not_clip_header(tmp_path, monkeypatch):
+    pytest.importorskip("tensorflow")
+    monkeypatch.chdir(HERE)
+    labels = evaluate.load_labels(REAL_LABELS)
+    rev = tmp_path / "reversed.csv"
+    rev.write_text("\ufeff" + "\n".join(reversed(labels)) + "\n", encoding="utf-8")
+    header, frames = evaluate.read_clip(REAL_CLIP)
+    assert header["labels"] == labels          # the header order is the normal one
+    normal = evaluate.Reclassifier(REAL_MODEL).frames(frames)
+    flipped = evaluate.Reclassifier(REAL_MODEL, str(rev)).frames(frames)
+    pairs = [(a, b) for a, b in zip(normal, flipped) if a.get("hand")]
+    assert pairs
+    for a, b in pairs:
+        assert b["letter"] == labels[len(labels) - 1 - labels.index(a["letter"])]
+        assert b["conf"] == a["conf"]
+    assert any(a["letter"] != b["letter"] for a, b in pairs)
 
 
 @pytest.mark.skipif(not os.path.exists(REAL_CLIP), reason="tuning clip not present")
@@ -193,7 +287,7 @@ def test_reclassifying_real_clip_gives_same_output(trie, monkeypatch):
     assert reclassified[0]["results"]["full"]["output"] == stored[0]["results"]["full"]["output"]
     # Frame level check: the same letters as the recorder stored.
     header, frames = evaluate.read_clip(REAL_CLIP)
-    new = evaluate.Reclassifier(REAL_MODEL).frames(frames, evaluate.load_labels(header))
+    new = evaluate.Reclassifier(REAL_MODEL).frames(frames)
     hand = [(a, b) for a, b in zip(frames, new) if a.get("hand")]
     same = sum(a["letter"] == b["letter"] for a, b in hand)
     assert same == len(hand)

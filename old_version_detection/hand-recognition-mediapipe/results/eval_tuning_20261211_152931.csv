@@ -1,0 +1,29 @@
+clip,set,config,target,output,cer,wer,sub,ins,del
+sign_tuning_HELLO_GOOD_MORNING_drop.jsonl,tuning,full,HELLO GOOD MORNING,HELLO GOOD MORNIMNG,0.0556,0.3333,0,1,0
+sign_tuning_HELLO_GOOD_MORNING_drop.jsonl,tuning,no bounce,HELLO GOOD MORNING,HELLO GOOD MORNIMNG,0.0556,0.3333,0,1,0
+sign_tuning_HELLO_GOOD_MORNING_drop.jsonl,tuning,no early commit,HELLO GOOD MORNING,HELLO GOOD MORNIMNG,0.0556,0.3333,0,1,0
+sign_tuning_HELLO_GOOD_MORNING_drop.jsonl,tuning,no merge,HELLO GOOD MORNING,HELLO GOOD MORNIMNG,0.0556,0.3333,0,1,0
+sign_tuning_HELLO_GOOD_MORNING_drop.jsonl,tuning,no correction,HELLO GOOD MORNING,HELLO GOOD MORNIMNG,0.0556,0.3333,0,1,0
+sign_tuning_HELLO_GOOD_MORNING_drop.jsonl,tuning,no bounce + no correction,HELLO GOOD MORNING,HELO GOD MORNIMNG,0.1667,1.0000,0,1,2
+sign_tuning_HELLO_GOOD_MORNING_drop.jsonl,tuning,none,HELLO GOOD MORNING,HELO GOD MORNIMNG,0.1667,1.0000,0,1,2
+sign_tuning_I_LOVE_COFFEE_drop.jsonl,tuning,full,I LOVE COFFEE,I LOVCE COFFEE,0.0769,0.3333,0,1,0
+sign_tuning_I_LOVE_COFFEE_drop.jsonl,tuning,no bounce,I LOVE COFFEE,I LOVCE COFFEE,0.0769,0.3333,0,1,0
+sign_tuning_I_LOVE_COFFEE_drop.jsonl,tuning,no early commit,I LOVE COFFEE,I LOVCE COFFEE,0.0769,0.3333,0,1,0
+sign_tuning_I_LOVE_COFFEE_drop.jsonl,tuning,no merge,I LOVE COFFEE,I LOVCE COFFEE,0.0769,0.3333,0,1,0
+sign_tuning_I_LOVE_COFFEE_drop.jsonl,tuning,no correction,I LOVE COFFEE,I LOVCE COFFEE,0.0769,0.3333,0,1,0
+sign_tuning_I_LOVE_COFFEE_drop.jsonl,tuning,no bounce + no correction,I LOVE COFFEE,I LOVCE COFE,0.2308,0.6667,0,1,2
+sign_tuning_I_LOVE_COFFEE_drop.jsonl,tuning,none,I LOVE COFFEE,I LOVCE COFE,0.2308,0.6667,0,1,2
+sign_tuning_MY_NAME_KHA_drop.jsonl,tuning,full,MY NAME KHA,MY NAME KHA,0.0000,0.0000,0,0,0
+sign_tuning_MY_NAME_KHA_drop.jsonl,tuning,no bounce,MY NAME KHA,MY NAME KHA,0.0000,0.0000,0,0,0
+sign_tuning_MY_NAME_KHA_drop.jsonl,tuning,no early commit,MY NAME KHA,MY NAME KHA,0.0000,0.0000,0,0,0
+sign_tuning_MY_NAME_KHA_drop.jsonl,tuning,no merge,MY NAME KHA,MY NAME KHA,0.0000,0.0000,0,0,0
+sign_tuning_MY_NAME_KHA_drop.jsonl,tuning,no correction,MY NAME KHA,MY NAME KHA,0.0000,0.0000,0,0,0
+sign_tuning_MY_NAME_KHA_drop.jsonl,tuning,no bounce + no correction,MY NAME KHA,MY NAME KHA,0.0000,0.0000,0,0,0
+sign_tuning_MY_NAME_KHA_drop.jsonl,tuning,none,MY NAME KHA,MY NAME KHA,0.0000,0.0000,0,0,0
+sign_tuning_NO_SIGN_drop.jsonl,tuning,full,NO SIGN,B,,,,,
+sign_tuning_NO_SIGN_drop.jsonl,tuning,no bounce,NO SIGN,B,,,,,
+sign_tuning_NO_SIGN_drop.jsonl,tuning,no early commit,NO SIGN,B,,,,,
+sign_tuning_NO_SIGN_drop.jsonl,tuning,no merge,NO SIGN,B,,,,,
+sign_tuning_NO_SIGN_drop.jsonl,tuning,no correction,NO SIGN,B,,,,,
+sign_tuning_NO_SIGN_drop.jsonl,tuning,no bounce + no correction,NO SIGN,B,,,,,
+sign_tuning_NO_SIGN_drop.jsonl,tuning,none,NO SIGN,B,,,,,
