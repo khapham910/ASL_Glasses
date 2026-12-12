@@ -59,3 +59,7 @@ CLAUDE.md
 office/
 # Discarded recorder takes, kept locally only
 old_version_detection/hand-recognition-mediapipe/recordings_tuning/discarded/
+# Kaggle ASL alphabet images (4.3 GB, CC0), kept locally only
+ASL_Alphabet_Dataset/
+# Intermediate landmark extraction output (large, rebuilt from the dataset)
+old_version_detection/hand-recognition-mediapipe/data_prep/kaggle_landmarks.csv*
