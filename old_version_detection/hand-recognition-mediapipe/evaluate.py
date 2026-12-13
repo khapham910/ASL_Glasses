@@ -54,6 +54,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 from pathlib import Path
 
+from hand_orientation import mirror_if_left
 from word_assembly import Trie
 from word_assembly.metrics import align, cer, edit_counts, wer
 from word_assembly.pipeline import Pipeline, Settings, read_clip
@@ -122,6 +123,10 @@ def load_labels(labels_path):
 class Reclassifier:
     """Recompute letter and confidence from stored landmarks with a given model.
 
+    A frame whose stored handedness is "Left" is mirrored (x values negated
+    after pre_process_landmark) before the model, exactly like app.py. Frames
+    without a handedness field are treated as right hands.
+
     TensorFlow and app.py are imported only here, so the default run needs
     neither.
     """
@@ -142,7 +147,9 @@ class Reclassifier:
         out = []
         for fr in frames:
             if fr.get("hand") and fr.get("lm_px"):
-                idx, conf = self.clf.predict(self.pre(fr["lm_px"]))
+                # Same left hand mirror as app.py, so replay matches the live app.
+                vec = mirror_if_left(self.pre(fr["lm_px"]), fr.get("handedness"))
+                idx, conf = self.clf.predict(vec)
                 fr = dict(fr)
                 fr["letter"] = self.labels[idx]
                 fr["conf"] = round(conf, 4)     # the recorder rounds the same way

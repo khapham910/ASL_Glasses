@@ -6,7 +6,9 @@ Phrase recorder for RQ1 (letters to sentence).
 Shows one phrase at a time. Press SPACE, fingerspell the phrase, press SPACE
 again. Every frame in between is saved: the time, the 21 hand points (pixel and
 MediaPipe normalised x, y, z), handedness, and the letter model's prediction
-with its confidence. The phrase you were asked to sign is saved with it, so
+with its confidence. A left hand is mirrored before the letter model, like in
+app.py; the stored landmarks stay raw. Such clips have "left_hand_mirrored": true
+in the header. The phrase you were asked to sign is saved with it, so
 every clip carries its own answer key.
 
 The point of recording is that the word assembly pipeline can later be
@@ -34,6 +36,7 @@ Clip format (JSON lines): first line is the header (type "clip"), then one
 line per frame (type "frame"), last line type "end".
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -46,6 +49,20 @@ REC_DIR = "recordings"
 CLIP_DIR = os.path.join(REC_DIR, "clips")
 INDEX_FILE = os.path.join(REC_DIR, "index.jsonl")
 LABEL_CSV = "model/keypoint_classifier/keypoint_classifier_label.csv"
+LETTER_MODEL = "model/keypoint_classifier/keypoint_classifier.tflite"
+
+
+def model_fingerprint(path):
+    """First 12 hex characters of the file's SHA-256, so a clip names the exact model used.
+
+    The old letter model starts 0be8adb6da0e, the v2 model (default from December 13, 2026)
+    starts e7bf609f0558. Returns None when the file is missing.
+    """
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:12]
+    except OSError:
+        return None
 SPEEDS = ["normal", "slow", "fast"]
 
 
@@ -147,6 +164,7 @@ def main():
     # Same preprocessing as the app, so recordings match what the app sees.
     from app import calc_landmark_list, pre_process_landmark
     from model import KeyPointClassifier
+    from hand_orientation import mirror_if_left
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--takes", type=int, default=2, help="takes per phrase (1 normal, 2 slow, 3 fast)")
@@ -204,10 +222,11 @@ def main():
         if results.multi_hand_landmarks:
             hl = results.multi_hand_landmarks[0]
             lm_px = calc_landmark_list(debug, hl)
-            idx, conf = clf.predict(pre_process_landmark(lm_px))
+            hd = results.multi_handedness[0].classification[0]
+            # Same left hand mirror as app.py before the letter model.
+            idx, conf = clf.predict(mirror_if_left(pre_process_landmark(lm_px), hd.label))
             letter = labels[idx]
             if writer:
-                hd = results.multi_handedness[0].classification[0]
                 writer.write_frame(hand_frame(now - t0, lm_px,
                                               [(p.x, p.y, p.z) for p in hl.landmark],
                                               hd.label, hd.score, letter, conf))
@@ -245,7 +264,9 @@ def main():
                     "camera": args.camera, "width": debug.shape[1], "height": debug.shape[0],
                     "mirrored": True, "min_detection_confidence": 0.7,
                     "min_tracking_confidence": 0.5,
-                    "letter_model": "model/keypoint_classifier/keypoint_classifier.tflite",
+                    "letter_model": LETTER_MODEL,
+                    "letter_model_sha256": model_fingerprint(LETTER_MODEL),
+                    "left_hand_mirrored": True,
                     "labels": labels})
                 t0 = time.monotonic()
                 print(f"recording: {phrase} (take {take})")

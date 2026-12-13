@@ -1,0 +1,588 @@
+{
+  "note": "Test accuracy, precision and recall from the .tflite, unweighted. Class weights only change the training loss. Rows from source kha come from one signer (Kha). Kaggle test rows may have near duplicates in train that file names do not reveal.",
+  "test_accuracy": 0.9900307272106521,
+  "test_accuracy_keras": 0.9898258791396382,
+  "test_accuracy_per_source": {
+    "kaggle": {
+      "rows": 14455,
+      "accuracy": 0.9903147699757869
+    },
+    "kha": {
+      "rows": 190,
+      "accuracy": 0.968421052631579
+    }
+  },
+  "test_accuracy_per_letter_per_source": {
+    "kaggle": {
+      "A": {
+        "rows": 654,
+        "accuracy": 0.9892966360856269
+      },
+      "B": {
+        "rows": 637,
+        "accuracy": 1.0
+      },
+      "C": {
+        "rows": 568,
+        "accuracy": 1.0
+      },
+      "D": {
+        "rows": 645,
+        "accuracy": 0.9844961240310077
+      },
+      "E": {
+        "rows": 606,
+        "accuracy": 0.9966996699669967
+      },
+      "F": {
+        "rows": 781,
+        "accuracy": 0.9974391805377721
+      },
+      "G": {
+        "rows": 705,
+        "accuracy": 0.9815602836879432
+      },
+      "H": {
+        "rows": 668,
+        "accuracy": 0.9925149700598802
+      },
+      "I": {
+        "rows": 642,
+        "accuracy": 0.9844236760124611
+      },
+      "K": {
+        "rows": 715,
+        "accuracy": 0.9958041958041958
+      },
+      "L": {
+        "rows": 729,
+        "accuracy": 0.9972565157750343
+      },
+      "M": {
+        "rows": 532,
+        "accuracy": 0.9774436090225563
+      },
+      "N": {
+        "rows": 31,
+        "accuracy": 0.967741935483871
+      },
+      "O": {
+        "rows": 659,
+        "accuracy": 0.9848254931714719
+      },
+      "P": {
+        "rows": 547,
+        "accuracy": 0.9981718464351006
+      },
+      "Q": {
+        "rows": 600,
+        "accuracy": 0.9933333333333333
+      },
+      "R": {
+        "rows": 675,
+        "accuracy": 0.9807407407407407
+      },
+      "S": {
+        "rows": 682,
+        "accuracy": 0.9926686217008798
+      },
+      "T": {
+        "rows": 11,
+        "accuracy": 0.9090909090909091
+      },
+      "U": {
+        "rows": 661,
+        "accuracy": 0.9818456883509834
+      },
+      "V": {
+        "rows": 674,
+        "accuracy": 0.9925816023738873
+      },
+      "W": {
+        "rows": 687,
+        "accuracy": 0.9912663755458515
+      },
+      "X": {
+        "rows": 646,
+        "accuracy": 0.9907120743034056
+      },
+      "Y": {
+        "rows": 700,
+        "accuracy": 0.9857142857142858
+      }
+    },
+    "kha": {
+      "A": {
+        "rows": 12,
+        "accuracy": 1.0
+      },
+      "B": {
+        "rows": 6,
+        "accuracy": 0.8333333333333334
+      },
+      "C": {
+        "rows": 11,
+        "accuracy": 1.0
+      },
+      "D": {
+        "rows": 12,
+        "accuracy": 1.0
+      },
+      "E": {
+        "rows": 7,
+        "accuracy": 1.0
+      },
+      "F": {
+        "rows": 7,
+        "accuracy": 1.0
+      },
+      "G": {
+        "rows": 6,
+        "accuracy": 0.6666666666666666
+      },
+      "H": {
+        "rows": 6,
+        "accuracy": 1.0
+      },
+      "I": {
+        "rows": 10,
+        "accuracy": 1.0
+      },
+      "K": {
+        "rows": 6,
+        "accuracy": 1.0
+      },
+      "L": {
+        "rows": 8,
+        "accuracy": 1.0
+      },
+      "M": {
+        "rows": 6,
+        "accuracy": 1.0
+      },
+      "N": {
+        "rows": 10,
+        "accuracy": 1.0
+      },
+      "O": {
+        "rows": 10,
+        "accuracy": 1.0
+      },
+      "P": {
+        "rows": 6,
+        "accuracy": 1.0
+      },
+      "Q": {
+        "rows": 6,
+        "accuracy": 1.0
+      },
+      "R": {
+        "rows": 9,
+        "accuracy": 1.0
+      },
+      "S": {
+        "rows": 6,
+        "accuracy": 1.0
+      },
+      "T": {
+        "rows": 9,
+        "accuracy": 0.8888888888888888
+      },
+      "U": {
+        "rows": 7,
+        "accuracy": 0.7142857142857143
+      },
+      "V": {
+        "rows": 9,
+        "accuracy": 1.0
+      },
+      "W": {
+        "rows": 7,
+        "accuracy": 1.0
+      },
+      "X": {
+        "rows": 6,
+        "accuracy": 1.0
+      },
+      "Y": {
+        "rows": 8,
+        "accuracy": 1.0
+      }
+    }
+  },
+  "test_precision_recall_per_letter_per_source": {
+    "kaggle": {
+      "A": {
+        "rows": 654,
+        "predicted": 656,
+        "precision": 0.9862804878048781,
+        "recall": 0.9892966360856269
+      },
+      "B": {
+        "rows": 637,
+        "predicted": 638,
+        "precision": 0.9984326018808778,
+        "recall": 1.0
+      },
+      "C": {
+        "rows": 568,
+        "predicted": 580,
+        "precision": 0.9793103448275862,
+        "recall": 1.0
+      },
+      "D": {
+        "rows": 645,
+        "predicted": 643,
+        "precision": 0.9875583203732504,
+        "recall": 0.9844961240310077
+      },
+      "E": {
+        "rows": 606,
+        "predicted": 605,
+        "precision": 0.9983471074380166,
+        "recall": 0.9966996699669967
+      },
+      "F": {
+        "rows": 781,
+        "predicted": 782,
+        "precision": 0.9961636828644501,
+        "recall": 0.9974391805377721
+      },
+      "G": {
+        "rows": 705,
+        "predicted": 695,
+        "precision": 0.99568345323741,
+        "recall": 0.9815602836879432
+      },
+      "H": {
+        "rows": 668,
+        "predicted": 666,
+        "precision": 0.9954954954954955,
+        "recall": 0.9925149700598802
+      },
+      "I": {
+        "rows": 642,
+        "predicted": 635,
+        "precision": 0.9952755905511811,
+        "recall": 0.9844236760124611
+      },
+      "K": {
+        "rows": 715,
+        "predicted": 721,
+        "precision": 0.9875173370319001,
+        "recall": 0.9958041958041958
+      },
+      "L": {
+        "rows": 729,
+        "predicted": 731,
+        "precision": 0.9945280437756497,
+        "recall": 0.9972565157750343
+      },
+      "M": {
+        "rows": 532,
+        "predicted": 528,
+        "precision": 0.9848484848484849,
+        "recall": 0.9774436090225563
+      },
+      "N": {
+        "rows": 31,
+        "predicted": 30,
+        "precision": 1.0,
+        "recall": 0.967741935483871
+      },
+      "O": {
+        "rows": 659,
+        "predicted": 663,
+        "precision": 0.9788838612368024,
+        "recall": 0.9848254931714719
+      },
+      "P": {
+        "rows": 547,
+        "predicted": 546,
+        "precision": 1.0,
+        "recall": 0.9981718464351006
+      },
+      "Q": {
+        "rows": 600,
+        "predicted": 598,
+        "precision": 0.9966555183946488,
+        "recall": 0.9933333333333333
+      },
+      "R": {
+        "rows": 675,
+        "predicted": 670,
+        "precision": 0.9880597014925373,
+        "recall": 0.9807407407407407
+      },
+      "S": {
+        "rows": 682,
+        "predicted": 687,
+        "precision": 0.9854439592430859,
+        "recall": 0.9926686217008798
+      },
+      "T": {
+        "rows": 11,
+        "predicted": 21,
+        "precision": 0.47619047619047616,
+        "recall": 0.9090909090909091
+      },
+      "U": {
+        "rows": 661,
+        "predicted": 659,
+        "precision": 0.9848254931714719,
+        "recall": 0.9818456883509834
+      },
+      "V": {
+        "rows": 674,
+        "predicted": 675,
+        "precision": 0.9911111111111112,
+        "recall": 0.9925816023738873
+      },
+      "W": {
+        "rows": 687,
+        "predicted": 685,
+        "precision": 0.9941605839416059,
+        "recall": 0.9912663755458515
+      },
+      "X": {
+        "rows": 646,
+        "predicted": 649,
+        "precision": 0.9861325115562404,
+        "recall": 0.9907120743034056
+      },
+      "Y": {
+        "rows": 700,
+        "predicted": 692,
+        "precision": 0.9971098265895953,
+        "recall": 0.9857142857142858
+      }
+    },
+    "kha": {
+      "A": {
+        "rows": 12,
+        "predicted": 12,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "B": {
+        "rows": 6,
+        "predicted": 5,
+        "precision": 1.0,
+        "recall": 0.8333333333333334
+      },
+      "C": {
+        "rows": 11,
+        "predicted": 11,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "D": {
+        "rows": 12,
+        "predicted": 12,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "E": {
+        "rows": 7,
+        "predicted": 7,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "F": {
+        "rows": 7,
+        "predicted": 7,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "G": {
+        "rows": 6,
+        "predicted": 4,
+        "precision": 1.0,
+        "recall": 0.6666666666666666
+      },
+      "H": {
+        "rows": 6,
+        "predicted": 8,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      "I": {
+        "rows": 10,
+        "predicted": 10,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "K": {
+        "rows": 6,
+        "predicted": 6,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "L": {
+        "rows": 8,
+        "predicted": 8,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "M": {
+        "rows": 6,
+        "predicted": 7,
+        "precision": 0.8571428571428571,
+        "recall": 1.0
+      },
+      "N": {
+        "rows": 10,
+        "predicted": 11,
+        "precision": 0.9090909090909091,
+        "recall": 1.0
+      },
+      "O": {
+        "rows": 10,
+        "predicted": 10,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "P": {
+        "rows": 6,
+        "predicted": 6,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "Q": {
+        "rows": 6,
+        "predicted": 6,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "R": {
+        "rows": 9,
+        "predicted": 11,
+        "precision": 0.8181818181818182,
+        "recall": 1.0
+      },
+      "S": {
+        "rows": 6,
+        "predicted": 6,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "T": {
+        "rows": 9,
+        "predicted": 8,
+        "precision": 1.0,
+        "recall": 0.8888888888888888
+      },
+      "U": {
+        "rows": 7,
+        "predicted": 5,
+        "precision": 1.0,
+        "recall": 0.7142857142857143
+      },
+      "V": {
+        "rows": 9,
+        "predicted": 9,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "W": {
+        "rows": 7,
+        "predicted": 7,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "X": {
+        "rows": 6,
+        "predicted": 6,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "Y": {
+        "rows": 8,
+        "predicted": 8,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    }
+  },
+  "class_weight_mode": "balanced",
+  "class_weights": {
+    "A": 0.916958844644795,
+    "B": 0.9495375172890733,
+    "C": 1.0539483784302437,
+    "D": 0.9269409282700422,
+    "E": 0.9965750317546724,
+    "F": 0.7734297986199127,
+    "G": 0.8588826335131754,
+    "H": 0.9067401353805514,
+    "I": 0.9371427352614965,
+    "K": 0.8471579515656332,
+    "L": 0.8285622689899675,
+    "M": 1.1318134981968058,
+    "N": 15.067558299039781,
+    "O": 0.9126163177135261,
+    "P": 1.1041666666666667,
+    "Q": 1.0058836996336997,
+    "R": 0.8930284552845529,
+    "S": 0.8858980562948625,
+    "T": 29.291333333333334,
+    "U": 0.9128438460899194,
+    "V": 0.8941188441188441,
+    "W": 0.8778270598577479,
+    "X": 0.9361842665984829,
+    "Y": 0.861104578237692
+  },
+  "val_accuracy": 0.986774742603302,
+  "val_loss": 0.06276744604110718,
+  "epochs_run": 106,
+  "best_epoch": 86,
+  "rows_per_split_per_source": {
+    "train": {
+      "kaggle": 86719,
+      "kha": 1155
+    },
+    "val": {
+      "kaggle": 43357,
+      "kha": 574
+    },
+    "test": {
+      "kaggle": 14455,
+      "kha": 190
+    }
+  },
+  "tflite_keras_agreement": 0.999590303857972,
+  "labels": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y"
+  ],
+  "tensorflow_version": "2.19.0",
+  "settings": {
+    "epochs": 1000,
+    "patience": 20,
+    "batch": 64,
+    "seed": 42,
+    "class_weight": "balanced",
+    "data": "data_prep/letters_merged.csv.gz"
+  }
+}

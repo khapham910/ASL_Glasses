@@ -596,3 +596,364 @@ def test_like_kha_default_leaves_letters_without_t_and_n_alone(tmp_path):
     bd.build(kp, hp, b, labels_path=write_labels(tmp_path), like_kha="")
     with open(a, "rb") as fa, open(b, "rb") as fb:
         assert fa.read() == fb.read()
+
+
+# ---------------------------------------------------------------------------
+# Reorient by Kha: Kaggle rows stored mirrored (MediaPipe guessed the wrong hand)
+# are flipped back when the mirror is closer to Kha's train rows of the same letter.
+# ---------------------------------------------------------------------------
+
+G, P = 6, 14
+
+
+def hand(x, y=0.5, z=0.0):
+    """A 42 value row with a clear left/right lean: x values at even indices."""
+    v = np.zeros(42)
+    v[2::2] = x + 0.01 * np.arange(20)
+    v[3::2] = y
+    v[2] += z
+    return v
+
+
+def mirrored(v):
+    return bd.mirror_values(np.asarray(v)[None, :])[0]
+
+
+def kha_g(extra=()):
+    rows = [(f"kG{i}", G, hand(0.6, z=0.01 * i), "train") for i in range(3)]
+    rows += [(f"kP{i}", P, hand(0.2, y=-0.5, z=0.01 * i), "train") for i in range(3)]
+    return frame("kha", rows + list(extra))
+
+
+def test_mirror_values_negates_x_only_and_keeps_zero_positive():
+    v = np.arange(42, dtype=float)[None, :]
+    m = bd.mirror_values(v)
+    assert np.array_equal(m[0, 1::2], v[0, 1::2])
+    assert np.array_equal(m[0, 2::2], -v[0, 2::2])
+    assert m[0, 0] == 0.0 and not np.signbit(m[0, 0])
+    assert np.array_equal(bd.mirror_values(m), v)
+
+
+def test_reorient_flips_a_mirrored_row_back():
+    kaggle = frame("kaggle", [("g_mir", G, mirrored(hand(0.62)), None)])
+    out, stats = bd.reorient_by_kha(kaggle, kha_g())
+    np.testing.assert_allclose(out[bd.VALUE_COLS].to_numpy()[0], hand(0.62))
+    assert stats == [(G, 1, 1, True)]
+
+
+def test_reorient_leaves_a_correct_row_untouched():
+    kaggle = frame("kaggle", [("g_ok", G, hand(0.58), None), ("p_ok", P, hand(0.2, y=-0.5), None)])
+    out, stats = bd.reorient_by_kha(kaggle, kha_g())
+    assert np.array_equal(out[bd.VALUE_COLS].to_numpy(), kaggle[bd.VALUE_COLS].to_numpy())
+    assert stats == [(G, 1, 0, True), (P, 1, 0, True)]
+
+
+def test_reorient_decides_per_group_by_majority():
+    ok, mir = hand(0.6), mirrored(hand(0.6))
+    kaggle = frame("kaggle", [
+        ("g3", G, mir, None), ("g3", G, mir, None), ("g3", G, ok, None),   # 2 of 3: flip all
+        ("g2", G, mir, None), ("g2", G, ok, None),                         # 1 of 2: keep all
+        ("g1", G, ok, None), ("g1", G, ok, None), ("g1", G, mir, None),    # 1 of 3: keep all
+    ])
+    out, stats = bd.reorient_by_kha(kaggle, kha_g())
+    vals = out[bd.VALUE_COLS].to_numpy()
+    src = kaggle[bd.VALUE_COLS].to_numpy()
+    for i in range(3):
+        np.testing.assert_allclose(vals[i], mirrored(src[i]))
+    assert np.array_equal(vals[3:], src[3:])
+    assert stats == [(G, 8, 3, True)]
+
+
+def test_reorient_reference_is_kha_train_rows_of_the_same_letter_only():
+    row = hand(0.6)
+    kaggle = frame("kaggle", [("g", G, mirrored(row), None)])
+    # Kha val and test G rows, and a Kha train P row, sit exactly on the stored
+    # (mirrored) row; none of them may stop the flip
+    extra = [("kG_val", G, mirrored(row), "val"), ("kG_test", G, mirrored(row), "test"),
+             ("kP_on", P, mirrored(row), "train")]
+    out, stats = bd.reorient_by_kha(kaggle, kha_g(extra))
+    np.testing.assert_allclose(out[bd.VALUE_COLS].to_numpy()[0], row)
+    assert stats == [(G, 1, 1, True)]
+    # the same row as a Kha train G row does stop it (so the check above means something)
+    out2, stats2 = bd.reorient_by_kha(kaggle, kha_g([("kG_tr", G, mirrored(row), "train")]))
+    assert stats2 == [(G, 1, 0, True)]
+
+
+def test_reorient_leaves_letters_without_kha_train_rows_alone():
+    kaggle = frame("kaggle", [("a", A, mirrored(hand(0.6)), None)])
+    kha = kha_g([("kA_test", A, hand(0.6), "test")])
+    out, stats = bd.reorient_by_kha(kaggle, kha)
+    assert np.array_equal(out[bd.VALUE_COLS].to_numpy(), kaggle[bd.VALUE_COLS].to_numpy())
+    assert stats == [(A, 1, 0, False)]
+
+
+def test_reorient_table_and_report():
+    table = bd.reorient_table([(G, 8, 3, True), (A, 4, 0, False)], LETTERS)
+    assert list(table.columns) == ["class_id", "letter", "rows", "flipped",
+                                   "percent_flipped", "kha_reference"]
+    assert table.iloc[0]["letter"] == "G" and table.iloc[0]["percent_flipped"] == 37.5
+
+
+def reorient_inputs(rows=150, seed=21):
+    """Kha: G leaning right, T leaning right at another height, A elsewhere, and B
+    (Kha rows only) exactly where a mirrored T lands, so the like Kha filter drops
+    a mirrored T. Kaggle: every second group of A, G and T stored mirrored (groups
+    of 1 to 3)."""
+    rng = np.random.default_rng(seed)
+    centers = {A: hand(0.3, y=-1.0), G: hand(0.6), T: hand(0.6, y=2.0)}
+    kha_centers = {**centers, 1: mirrored(hand(0.6, y=2.0))}
+    kha_ids, kha_vals = [], []
+    for cid, c in kha_centers.items():
+        for _ in range(rows):
+            kha_ids.append(cid)
+            kha_vals.append(c + rng.normal(scale=0.02, size=42))
+    kha = pd.DataFrame(np.column_stack([kha_ids, np.array(kha_vals)]))
+    recs = []
+    for cid, c in centers.items():
+        g = n = 0
+        while n < rows:
+            size = int(rng.integers(1, 4))
+            for k in range(size):
+                vec = c + rng.normal(scale=0.02, size=42)
+                if g % 2:
+                    vec = mirrored(vec)
+                r = {"file": f"{g}_{k}.jpg", "group": f"{g}", "md5": f"m{cid}_{g}_{k}",
+                     "letter": LETTERS[cid], "class_id": cid, "status": "found",
+                     "stored": "mirrored" if g % 2 else "right"}
+                r.update({f"v{i}": vec[i] for i in range(42)})
+                recs.append(r)
+                n += 1
+            g += 1
+    return pd.DataFrame(recs), kha
+
+
+def build_pair(tmp_path, kaggle, kha):
+    kp, hp = write_inputs(tmp_path, kaggle=kaggle, kha=kha)
+    labels = write_labels(tmp_path)
+    on, off = str(tmp_path / "on.csv.gz"), str(tmp_path / "off.csv.gz")
+    rep = str(tmp_path / "rep.csv")
+    bd.build(kp, hp, on, labels_path=labels, reorient=True, reorient_report=rep)
+    bd.build(kp, hp, off, labels_path=labels)
+    return read_out(on), read_out(off), rep
+
+
+def test_reorient_full_build_flips_mirrored_groups_and_writes_report(tmp_path, capsys):
+    kaggle, kha = reorient_inputs()
+    on, off, rep = build_pair(tmp_path, kaggle, kha)
+    text = capsys.readouterr().out
+    k = on[on["source"] == "kaggle"].set_index(["class_id", "file"])
+    src = kaggle.set_index(["class_id", "file"])
+    for cid in (A, G):
+        part = k.loc[cid]
+        s = src.loc[cid].loc[part.index]
+        # after the step every row sits the right way round (x values positive)
+        assert (part[[f"v{i}" for i in range(2, 42, 2)]].to_numpy() > 0).all()
+        n_mir = int((s["stored"] == "mirrored").sum())
+        assert n_mir > 0
+    report = pd.read_csv(rep)
+    assert set(report["letter"]) == {"A", "G", "T"}
+    for _, r in report.iterrows():
+        assert r["flipped"] == int((kaggle["class_id"] == r["class_id"]).mul(
+            kaggle["stored"] == "mirrored").sum())
+        assert r["rows"] == int((kaggle["class_id"] == r["class_id"]).sum())
+    assert "reorient by Kha" in text and "G: rows" in text and "% flipped" in text
+
+
+def test_reorient_runs_before_like_kha_filter(tmp_path, capsys):
+    # T is in the like Kha filter: mirrored T rows are dropped without the step and kept with it
+    kaggle, kha = reorient_inputs()
+    on, off, _ = build_pair(tmp_path, kaggle, kha)
+    n_t = int((kaggle["class_id"] == T).sum())
+    n_t_right = int(((kaggle["class_id"] == T) & (kaggle["stored"] == "right")).sum())
+    assert ((on["source"] == "kaggle") & (on["class_id"] == T)).sum() == n_t
+    assert ((off["source"] == "kaggle") & (off["class_id"] == T)).sum() == n_t_right
+
+
+def test_reorient_keeps_the_split_logic(tmp_path):
+    kaggle, kha = reorient_inputs()
+    on, off, _ = build_pair(tmp_path, kaggle, kha)
+    # Kha's split and the split of letters the like Kha filter does not touch are unchanged
+    a, b = on[on["source"] == "kha"], off[off["source"] == "kha"]
+    assert a["split"].tolist() == b["split"].tolist()
+    for cid in (A, G):
+        sa = on[(on["source"] == "kaggle") & (on["class_id"] == cid)]
+        sb = off[(off["source"] == "kaggle") & (off["class_id"] == cid)]
+        assert sa["file"].tolist() == sb["file"].tolist()
+        assert sa["split"].tolist() == sb["split"].tolist()
+    assert (on.groupby(["source", "group"])["split"].nunique() == 1).all()
+
+
+def test_no_reorient_reproduces_the_old_output_exactly(tmp_path, capsys):
+    kaggle, kha = reorient_inputs()
+    kp, hp = write_inputs(tmp_path, kaggle=kaggle, kha=kha)
+    labels = write_labels(tmp_path)
+    old = str(tmp_path / "old.csv.gz")
+    bd.build(kp, hp, old, labels_path=labels)    # the build as it was before the step
+    assert "reorient by Kha: off" in capsys.readouterr().out
+    cli = str(tmp_path / "cli.csv.gz")
+    assert bd.main(["--kaggle", kp, "--kha", hp, "--no-reorient", "--out", cli]) == 0
+    with open(old, "rb") as fa, open(cli, "rb") as fb:
+        assert fa.read() == fb.read()
+    assert not os.path.exists(tmp_path / "cli_reorient_report.csv")
+    # the command line default (since December 13, 2026) is the step OFF: same as v2
+    dflt = str(tmp_path / "dflt.csv.gz")
+    assert bd.main(["--kaggle", kp, "--kha", hp, "--out", dflt]) == 0
+    with open(old, "rb") as fa, open(dflt, "rb") as fb:
+        assert fa.read() == fb.read()
+    assert not os.path.exists(tmp_path / "dflt_reorient_report.csv")
+    # the step switched on gives a different file and its report
+    new = str(tmp_path / "new.csv.gz")
+    assert bd.main(["--kaggle", kp, "--kha", hp, "--reorient-by-kha", "--out", new]) == 0
+    with open(old, "rb") as fa, open(new, "rb") as fb:
+        assert fa.read() != fb.read()
+    assert os.path.exists(tmp_path / "new_reorient_report.csv")
+
+
+def test_default_paths_for_v2_and_v3():
+    assert bd.DEFAULT_OUT.endswith(os.path.join("data_prep", "letters_merged.csv.gz"))
+    assert bd.DEFAULT_OUT_V3.endswith(os.path.join("data_prep", "letters_merged_v3.csv.gz"))
+    assert bd.default_report_path(bd.DEFAULT_OUT_V3) == bd.DEFAULT_REORIENT_REPORT
+    assert bd.DEFAULT_REORIENT_REPORT.endswith(os.path.join("data_prep", "reorient_report_v3.csv"))
+    assert bd.default_report_path("/x/y.csv.gz") == "/x/y_reorient_report.csv"
+
+
+# ---------------------------------------------------------------------------
+# Reorient margin: a row votes flip only when mirror distance < M * stored distance
+# (plain Euclidean). Default 0.5; 1.0 is the first v3 build.
+# ---------------------------------------------------------------------------
+
+def one_g_ref():
+    return frame("kha", [("kG", G, hand(0.6), "train")])
+
+
+def gap():
+    r = hand(0.6)
+    return float(np.linalg.norm(r - mirrored(r)))
+
+
+def row_with_ratio(ratio):
+    """A G row at plain distance d = gap() from Kha's single G row, whose mirror sits
+    at plain distance ratio * d from it (works for ratios 0.4 to 1.0)."""
+    r = hand(0.6)
+    m = mirrored(r)
+    g = gap()
+    d_s, d_m = g, ratio * g
+    # a point at t along the segment r -> m, pushed sideways along a y value (which
+    # mirroring leaves alone); its mirror is at t along m -> r with the same push, so
+    # d_s^2 = (t g)^2 + h^2 and d_m^2 = ((1 - t) g)^2 + h^2
+    t = ((d_s ** 2 - d_m ** 2) / g ** 2 + 1) / 2
+    h2 = d_s ** 2 - (t * g) ** 2
+    assert h2 >= 0
+    v = r + t * (m - r)
+    v[3] += np.sqrt(h2)
+    return v
+
+
+def test_margin_helper_gives_the_distances_asked_for():
+    ref = hand(0.6)
+    for ratio in (0.4, 0.6, 0.9, 1.0):
+        v = row_with_ratio(ratio)
+        assert np.isclose(np.linalg.norm(v - ref), gap())
+        assert np.isclose(np.linalg.norm(mirrored(v) - ref), ratio * gap())
+
+
+def test_margin_slightly_closer_mirror_does_not_flip_at_half():
+    kaggle = frame("kaggle", [("g", G, row_with_ratio(0.9), None)])
+    _, stats = bd.reorient_by_kha(kaggle, one_g_ref(), margin=0.5)
+    assert stats == [(G, 1, 0, True)]
+    _, stats = bd.reorient_by_kha(kaggle, one_g_ref())                       # default is 0.5
+    assert stats == [(G, 1, 0, True)]
+    _, stats = bd.reorient_by_kha(kaggle, one_g_ref(), margin=1.0)
+    assert stats == [(G, 1, 1, True)]
+
+
+def test_margin_clearly_closer_mirror_flips_at_half():
+    kaggle = frame("kaggle", [("g", G, row_with_ratio(0.4), None)])
+    out, stats = bd.reorient_by_kha(kaggle, one_g_ref(), margin=0.5)
+    assert stats == [(G, 1, 1, True)]
+    np.testing.assert_allclose(out[bd.VALUE_COLS].to_numpy()[0],
+                               mirrored(kaggle[bd.VALUE_COLS].to_numpy()[0]))
+    _, stats = bd.reorient_by_kha(kaggle, one_g_ref(), margin=0.3)
+    assert stats == [(G, 1, 0, True)]
+
+
+def test_margin_uses_plain_not_squared_distance():
+    # ratio 0.6 in plain distance (0.36 squared): no flip at 0.5, flip at 0.7
+    kaggle = frame("kaggle", [("g", G, row_with_ratio(0.6), None)])
+    assert bd.reorient_by_kha(kaggle, one_g_ref(), margin=0.5)[1] == [(G, 1, 0, True)]
+    assert bd.reorient_by_kha(kaggle, one_g_ref(), margin=0.7)[1] == [(G, 1, 1, True)]
+
+
+def test_margin_equal_distances_never_flip():
+    v = hand(0.6)
+    v[2::2] = 0.0          # no x lean at all: the mirror is the same row
+    v[3] += 1.0
+    kaggle = frame("kaggle", [("g", G, v, None)])
+    assert bd.reorient_by_kha(kaggle, one_g_ref(), margin=1.0)[1] == [(G, 1, 0, True)]
+
+
+def test_margin_group_majority_still_applies():
+    near, slight = row_with_ratio(0.4), row_with_ratio(0.9)
+    kaggle = frame("kaggle", [("g", G, near, None), ("g", G, slight, None), ("g", G, slight, None)])
+    assert bd.reorient_by_kha(kaggle, one_g_ref(), margin=1.0)[1] == [(G, 3, 3, True)]
+    assert bd.reorient_by_kha(kaggle, one_g_ref(), margin=0.5)[1] == [(G, 3, 0, True)]
+
+
+def test_margin_must_be_positive():
+    kaggle = frame("kaggle", [("g", G, hand(0.6), None)])
+    for bad in (0.0, -1.0, float("nan")):
+        with pytest.raises(bd.DatasetError, match="margin"):
+            bd.reorient_by_kha(kaggle, one_g_ref(), margin=bad)
+
+
+def first_v3_rule(kaggle, kha):
+    """The vote rule of the first v3 build, written out on its own: flip when the
+    mirror is strictly closer (squared distances), group majority."""
+    kaggle = kaggle.copy()
+    ref = kha[kha["split"] == "train"]
+    vote = pd.Series(False, index=kaggle.index)
+    for cid, part in kaggle.groupby("class_id"):
+        rv = ref.loc[ref["class_id"] == cid, bd.VALUE_COLS].to_numpy(float)
+        if len(rv) == 0:
+            continue
+        q = part[bd.VALUE_COLS].to_numpy(float)
+        ds = ((q[:, None, :] - rv[None]) ** 2).sum(2).min(1)
+        dm = ((bd.mirror_values(q)[:, None, :] - rv[None]) ** 2).sum(2).min(1)
+        vote.loc[part.index] = dm < ds
+    flip = vote.groupby([kaggle["class_id"], kaggle["group"]]).transform("mean") > 0.5
+    return set(kaggle.index[flip.to_numpy()])
+
+
+def test_margin_one_equals_the_first_v3_rule():
+    rng = np.random.default_rng(9)
+    recs = []
+    for i in range(300):
+        cid = (A, G, T)[i % 3]
+        recs.append((f"g{i // 2}", cid, rng.normal(size=42), None))
+    kaggle = frame("kaggle", recs)
+    kha = frame("kha", [(f"k{i}", (A, G, T)[i % 3], rng.normal(size=42), "train")
+                        for i in range(60)])
+    out, _ = bd.reorient_by_kha(kaggle, kha, margin=1.0)
+    changed = set(kaggle.index[(out[bd.VALUE_COLS].to_numpy() != kaggle[bd.VALUE_COLS].to_numpy())
+                               .any(axis=1)])
+    expected = first_v3_rule(kaggle, kha)
+    assert expected and changed == expected
+    # and 0.5 flips a strict subset of rows on this random data
+    out5, _ = bd.reorient_by_kha(kaggle, kha, margin=0.5)
+    changed5 = set(kaggle.index[(out5[bd.VALUE_COLS].to_numpy() != kaggle[bd.VALUE_COLS].to_numpy())
+                                .any(axis=1)])
+    assert changed5 < changed
+
+
+def test_margin_flag_in_main(tmp_path):
+    kaggle, kha = reorient_inputs()
+    kp, hp = write_inputs(tmp_path, kaggle=kaggle, kha=kha)
+    common = ["--kaggle", kp, "--kha", hp, "--reorient-by-kha"]   # the step is off by default
+    d, h = str(tmp_path / "d.csv.gz"), str(tmp_path / "h.csv.gz")
+    assert bd.main(common + ["--out", d]) == 0
+    assert bd.main(common + ["--reorient-margin", "0.5", "--out", h]) == 0
+    with open(d, "rb") as fa, open(h, "rb") as fb:
+        assert fa.read() == fb.read()
+    rep = pd.read_csv(tmp_path / "h_reorient_report.csv")
+    assert (rep["margin"] == 0.5).all()
+    assert bd.main(common + ["--reorient-margin", "0", "--out", str(tmp_path / "z.csv.gz")]) == 1

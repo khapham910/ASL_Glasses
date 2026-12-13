@@ -230,6 +230,8 @@ def test_per_letter_counts_extra_and_replaced():
 REAL_CLIP = os.path.join(HERE, "recordings_tuning", "clips", "sign_tuning_I_LOVE_COFFEE_drop.jsonl")
 REAL_MODEL = os.path.join(HERE, "model", "keypoint_classifier", "keypoint_classifier.tflite")
 REAL_LABELS = os.path.join(HERE, "model", "keypoint_classifier", "keypoint_classifier_label.csv")
+# The tuning clips were recorded with the old letter model (default until December 13, 2026).
+RECORDED_MODEL = os.path.join(HERE, "model", "keypoint_classifier_old", "keypoint_classifier.tflite")
 
 
 def test_labels_file_strips_bom():
@@ -283,11 +285,11 @@ def test_reclassifying_real_clip_gives_same_output(trie, monkeypatch):
     pytest.importorskip("tensorflow")
     monkeypatch.chdir(HERE)   # app.py and the model package use paths relative to this folder
     stored = evaluate.evaluate([REAL_CLIP], trie)
-    reclassified = evaluate.evaluate([REAL_CLIP], trie, letter_model=REAL_MODEL)
+    reclassified = evaluate.evaluate([REAL_CLIP], trie, letter_model=RECORDED_MODEL)
     assert reclassified[0]["results"]["full"]["output"] == stored[0]["results"]["full"]["output"]
     # Frame level check: the same letters as the recorder stored.
     header, frames = evaluate.read_clip(REAL_CLIP)
-    new = evaluate.Reclassifier(REAL_MODEL).frames(frames)
+    new = evaluate.Reclassifier(RECORDED_MODEL).frames(frames)
     hand = [(a, b) for a, b in zip(frames, new) if a.get("hand")]
     same = sum(a["letter"] == b["letter"] for a, b in hand)
     assert same == len(hand)

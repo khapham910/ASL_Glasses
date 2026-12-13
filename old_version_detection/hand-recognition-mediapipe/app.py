@@ -19,6 +19,7 @@ from model import GeneralKeyPointClassifier
 from model import GeneralPointHistoryClassifier
 from word_assembly.pipeline import Pipeline
 from display_bar import draw_text_bar
+from hand_orientation import mirror_if_left
 
 VOCABULARY_PATH = 'word_assembly/vocabulary.txt'
 
@@ -552,8 +553,12 @@ def main():
 
                 if app_mode == 0:
                     # -------- ASL ALPHABET MODE --------
+                    # The letter model was trained with left hands mirrored into
+                    # right hand form, so mirror a left hand here too. Only this
+                    # input is mirrored; logging and the other models stay raw.
                     hand_sign_id, hand_sign_conf = keypoint_classifier.predict(
-                        pre_processed_landmark_list)
+                        mirror_if_left(pre_processed_landmark_list,
+                                       handedness.classification[0].label))
 
                     # --- STATIC LETTER PRIMING HISTORY ---
                     recent_hand_ids.append(hand_sign_id)

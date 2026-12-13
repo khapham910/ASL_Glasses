@@ -15,6 +15,36 @@ Cross label copies (on by default, --keep-cross-label turns it off)
   dropped, in all folders. The script prints how many rows this drops per letter.
   Kha still has to confirm this choice, which is why it can be switched off.
 
+Reorient by Kha (--reorient-by-kha; OFF by default since December 13, 2026)
+* Tested and did not help: with the default margin 0.5 only 328 of 155,736 Kaggle rows
+  (0.2%) flip. Images showed the differing Kaggle P and G rows are right hands held at
+  other angles, not mirrored photos, and mirroring mixes up R, U and V. Without the
+  option (or with --no-reorient) the script gives the v2 file letters_merged.csv.gz.
+* extract_kaggle_landmarks.py mirrored a row (negated the x values) whenever MediaPipe
+  called the hand "Left". For sideways and downward letters that guess is often wrong,
+  so many Kaggle rows are stored the wrong way round.
+* Kha's rows are all his right hand and are the orientation reference. Only his rows
+  in the train split are used, never val or test.
+* For every Kaggle row of letter L: the plain Euclidean distance to the nearest Kha
+  train row of the same letter L, once for the row as stored (d_stored) and once for
+  its mirror (d_mirror; x values, the even indices of the 42, negated). A row votes
+  "flip" only when d_mirror < M * d_stored, with M the margin (--reorient-margin,
+  default 0.5). Strictly less, so equal distances never flip. Letters without Kha
+  train rows are left as stored.
+* Why a margin: many Kaggle rows are real right hands signed in another direction,
+  not MediaPipe mistakes, and for R, U and V a mirrored hand looks like another of
+  the three (on Kha's own rows, mirrored V is nearest to U, mirrored U to R). With
+  M = 0.5 a row flips only when its mirror is at most half as far away. M = 1.0 flips
+  whenever the mirror is closer at all (the first v3 build).
+* Decided per group, so copies of one photo stay the same way round: a group is
+  flipped only when more than half of its rows vote flip.
+* Runs after the cross label drop (which looks only at md5, so the order does not
+  change what it drops) and before the like Kha filter, so that filter sees the
+  corrected rows. The split logic and seeds do not change.
+* The script prints, per letter, the Kaggle rows, the rows flipped and the percent
+  flipped, and writes the same table to --reorient-report (default
+  data_prep/reorient_report_v3.csv).
+
 Like Kha filter (--like-kha LETTERS, default "T,N", an empty string turns it off)
 * Kha found that many Kaggle photos of T and N show a different handshape from his
   own T and N. For the letters given, a Kaggle row is kept only when it looks like
@@ -51,7 +81,8 @@ Group names
   photos, so the group name gets the class id as a prefix ("<class_id>:<group>").
   The summary prints how many groups this touched.
 
-Output: data_prep/letters_merged.csv.gz with columns
+Output: data_prep/letters_merged_v3.csv.gz with the reorient step,
+data_prep/letters_merged.csv.gz (v2) with --no-reorient. Columns
 source, file, group, split, class_id, v0..v41. Values are written with 9 significant
 digits after a cast to float32, which keeps every float32 value exactly (the
 model trains on float32).
@@ -71,7 +102,10 @@ ROOT = os.path.dirname(HERE)
 
 DEFAULT_KAGGLE = os.path.join(HERE, "kaggle_landmarks.csv")
 DEFAULT_KHA = os.path.join(ROOT, "model", "keypoint_classifier", "keypoint.csv")
-DEFAULT_OUT = os.path.join(HERE, "letters_merged.csv.gz")
+DEFAULT_OUT = os.path.join(HERE, "letters_merged.csv.gz")          # v2, --no-reorient
+DEFAULT_OUT_V3 = os.path.join(HERE, "letters_merged_v3.csv.gz")    # with the reorient step
+DEFAULT_REORIENT_REPORT = os.path.join(HERE, "reorient_report_v3.csv")
+DEFAULT_REORIENT_MARGIN = 0.5
 DEFAULT_LABELS = os.path.join(ROOT, "model", "keypoint_classifier", "keypoint_classifier_label.csv")
 
 NUM_VALUES = 42
@@ -292,6 +326,95 @@ def nearest_labels(query, ref_values, ref_labels, chunk=NN_CHUNK):
     return out
 
 
+def mirror_values(values):
+    """Mirror rows of 42 values left to right: negate the x values (even indices).
+
+    0.0 - x is used instead of -x so a 0 stays 0 and never becomes -0.
+    """
+    out = np.array(values, dtype=np.float64, copy=True)
+    out[:, 0::2] = 0.0 - out[:, 0::2]
+    return out
+
+
+def nearest_sq_distance(query, ref_values, chunk=NN_CHUNK):
+    """For every query row, the squared Euclidean distance to its nearest reference row."""
+    query = np.asarray(query, dtype=np.float64)
+    ref = np.asarray(ref_values, dtype=np.float64)
+    ref_sq = (ref ** 2).sum(axis=1)
+    out = np.empty(len(query), dtype=np.float64)
+    for start in range(0, len(query), chunk):
+        q = query[start:start + chunk]
+        d = (q ** 2).sum(axis=1)[:, None] - 2.0 * (q @ ref.T) + ref_sq[None, :]
+        out[start:start + chunk] = np.maximum(d.min(axis=1), 0.0)
+    return out
+
+
+def reorient_by_kha(kaggle, kha, margin=DEFAULT_REORIENT_MARGIN):
+    """Turn Kaggle rows that were stored mirrored back the right way round.
+
+    kaggle: Kaggle rows (no split needed). kha: Kha rows with the split column set;
+    only rows with split == "train" are used. A row votes flip when the plain
+    Euclidean distance of its mirror to the nearest Kha train row of the same letter
+    is strictly less than margin times that distance for the row as stored. A group (class_id, group) is flipped when more than half of its rows vote
+    flip. Returns (rows, list of (class_id, rows, flipped, has_reference)).
+    """
+    if not margin > 0:
+        raise DatasetError(f"--reorient-margin must be above 0, not {margin!r}")
+    if kaggle.empty:
+        return kaggle, []
+    kaggle = kaggle.copy()
+    ref = kha[kha["split"] == "train"]
+    vote = pd.Series(False, index=kaggle.index)
+    has_ref = {}
+    for cid, part in kaggle.groupby("class_id"):
+        r = ref[ref["class_id"] == cid]
+        has_ref[cid] = len(r) > 0
+        if r.empty:
+            continue
+        vals = part[VALUE_COLS].to_numpy(dtype=float)
+        rv = r[VALUE_COLS].to_numpy(dtype=float)
+        d_stored = nearest_sq_distance(vals, rv)
+        d_mirror = nearest_sq_distance(mirror_values(vals), rv)
+        # plain distances: d_mirror < margin * d_stored. Compared squared (both sides are
+        # >= 0), so margin 1.0 gives exactly the comparison of the first v3 build
+        vote.loc[part.index] = d_mirror < (float(margin) ** 2) * d_stored
+    share = vote.groupby([kaggle["class_id"], kaggle["group"]]).transform("mean")
+    flip = (share > 0.5).to_numpy()
+    if flip.any():
+        idx = kaggle.index[flip]
+        kaggle.loc[idx, VALUE_COLS] = mirror_values(kaggle.loc[idx, VALUE_COLS].to_numpy(dtype=float))
+    flipped = pd.Series(flip, index=kaggle.index)
+    stats = []
+    for cid in sorted(kaggle["class_id"].unique()):
+        m = kaggle["class_id"] == cid
+        stats.append((int(cid), int(m.sum()), int(flipped[m].sum()), bool(has_ref.get(cid, False))))
+    return kaggle, stats
+
+
+def reorient_table(stats, labels=None):
+    rows = []
+    for cid, n, flipped, has_ref in stats:
+        name = labels[cid] if labels is not None and 0 <= cid < len(labels) else str(cid)
+        rows.append({"class_id": cid, "letter": name, "rows": n, "flipped": flipped,
+                     "percent_flipped": round(100.0 * flipped / n, 2) if n else 0.0,
+                     "kha_reference": has_ref})
+    return pd.DataFrame(rows, columns=["class_id", "letter", "rows", "flipped",
+                                       "percent_flipped", "kha_reference"])
+
+
+def print_reorient(table, margin=DEFAULT_REORIENT_MARGIN):
+    print(f"reorient by Kha (reference: Kha train rows of the same letter, a row votes flip "
+          f"when mirror distance < {margin:g} x stored distance, group flipped when more "
+          f"than half of its rows vote flip):")
+    for _, r in table.iterrows():
+        note = "" if r["kha_reference"] else "  (no Kha train rows, left as stored)"
+        print(f"  {r['letter']}: rows {r['rows']}, flipped {r['flipped']}, "
+              f"{r['percent_flipped']:.1f}% flipped{note}")
+    total, fl = int(table["rows"].sum()), int(table["flipped"].sum())
+    if total:
+        print(f"  all: rows {total}, flipped {fl}, {100.0 * fl / total:.1f}% flipped")
+
+
 def like_kha_filter(kaggle, kha, class_ids):
     """Keep only Kaggle groups of the given classes that look like Kha's rows.
 
@@ -363,7 +486,10 @@ def write_gz(df, path):
 
 
 def build(kaggle_path, kha_path, out_path, seed=42, labels_path=DEFAULT_LABELS,
-          drop_cross=True, like_kha=DEFAULT_LIKE_KHA):
+          drop_cross=True, like_kha=DEFAULT_LIKE_KHA, reorient=False, reorient_report=None,
+          reorient_margin=DEFAULT_REORIENT_MARGIN):
+    """Build the merged file. reorient=False gives the v2 file; the command line
+    turns reorient on by default."""
     labels = load_labels(labels_path) if labels_path and os.path.exists(labels_path) else None
     like_ids = parse_letters(like_kha, labels)
     parts = []
@@ -386,6 +512,19 @@ def build(kaggle_path, kha_path, out_path, seed=42, labels_path=DEFAULT_LABELS,
     # every (source, class_id) pair is split on its own, so the order changes nothing else
     kha_df = split_dataset(df[df["source"] == "kha"], seed)
     kag_df = df[df["source"] == "kaggle"]
+    if reorient:
+        if kha_df.empty:
+            raise DatasetError("--reorient-by-kha needs Kha's rows; use --no-reorient to turn it off")
+        kag_df, rstats = reorient_by_kha(kag_df, kha_df, margin=reorient_margin)
+        table = reorient_table(rstats, labels)
+        table["margin"] = float(reorient_margin)
+        print_reorient(table, reorient_margin)
+        if reorient_report:
+            os.makedirs(os.path.dirname(os.path.abspath(reorient_report)) or ".", exist_ok=True)
+            table.to_csv(reorient_report, index=False, lineterminator="\n")
+            print(f"wrote {reorient_report}")
+    else:
+        print("reorient by Kha: off")
     if like_ids:
         if kha_df.empty:
             raise DatasetError("--like-kha needs Kha's rows; pass --like-kha '' to turn it off")
@@ -405,11 +544,26 @@ def build(kaggle_path, kha_path, out_path, seed=42, labels_path=DEFAULT_LABELS,
     return df, size
 
 
+def default_report_path(out):
+    """The reorient report path that goes with an output file.
+
+    The default v3 output gets data_prep/reorient_report_v3.csv; any other output gets
+    <name>_reorient_report.csv next to it, so a run into another folder (a test, a
+    scratch run) never overwrites the real report.
+    """
+    if os.path.abspath(out) == os.path.abspath(DEFAULT_OUT_V3):
+        return DEFAULT_REORIENT_REPORT
+    base = out[:-len(".csv.gz")] if out.endswith(".csv.gz") else os.path.splitext(out)[0]
+    return base + "_reorient_report.csv"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--kaggle", default=DEFAULT_KAGGLE)
     ap.add_argument("--kha", default=DEFAULT_KHA)
-    ap.add_argument("--out", default=DEFAULT_OUT)
+    ap.add_argument("--out", default=None,
+                    help="default data_prep/letters_merged_v3.csv.gz, or "
+                         "data_prep/letters_merged.csv.gz (v2) with --no-reorient")
     ap.add_argument("--seed", type=int, default=42)
     cross = ap.add_mutually_exclusive_group()
     cross.add_argument("--drop-cross-label", dest="drop_cross", action="store_true", default=True,
@@ -419,10 +573,28 @@ def main(argv=None):
     ap.add_argument("--like-kha", default=DEFAULT_LIKE_KHA, metavar="LETTERS",
                     help="comma separated letters whose Kaggle rows are kept only when the "
                          "nearest Kha train row has the same letter (default T,N; '' turns it off)")
+    ro = ap.add_mutually_exclusive_group()
+    ro.add_argument("--reorient-by-kha", dest="reorient", action="store_true", default=False,
+                    help="flip Kaggle rows that sit closer to Kha's train rows of the same "
+                         "letter when mirrored, decided per group (off by default: tested, did not help)")
+    ro.add_argument("--no-reorient", dest="reorient", action="store_false",
+                    help="keep Kaggle rows as stored (the default; reproduces the v2 file)")
+    ap.add_argument("--reorient-report", default=None,
+                    help="CSV with rows and rows flipped per letter (only with the reorient "
+                         "step). Default: data_prep/reorient_report_v3.csv for the default "
+                         "output, otherwise next to --out as <name>_reorient_report.csv")
+    ap.add_argument("--reorient-margin", type=float, default=DEFAULT_REORIENT_MARGIN, metavar="M",
+                    help="a row votes flip only when its mirror's plain Euclidean distance is "
+                         "below M times the stored row's distance (default 0.5; 1.0 flips "
+                         "whenever the mirror is closer)")
     args = ap.parse_args(argv)
+    out = args.out or (DEFAULT_OUT_V3 if args.reorient else DEFAULT_OUT)
+    report = args.reorient_report or default_report_path(out)
     try:
-        build(args.kaggle, args.kha, args.out, args.seed, drop_cross=args.drop_cross,
-              like_kha=args.like_kha)
+        build(args.kaggle, args.kha, out, args.seed, drop_cross=args.drop_cross,
+              like_kha=args.like_kha, reorient=args.reorient,
+              reorient_report=report if args.reorient else None,
+              reorient_margin=args.reorient_margin)
     except DatasetError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1

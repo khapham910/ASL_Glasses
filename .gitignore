@@ -63,3 +63,8 @@ old_version_detection/hand-recognition-mediapipe/recordings_tuning/discarded/
 ASL_Alphabet_Dataset/
 # Intermediate landmark extraction output (large, rebuilt from the dataset)
 old_version_detection/hand-recognition-mediapipe/data_prep/kaggle_landmarks.csv*
+# Training bundles and results moved by hand (not part of the repo)
+retrain_bundle_v2.zip
+keypoint_classifier_v2_result.zip
+retrain_bundle_v3.zip
+keypoint_classifier_v3_result.zip
